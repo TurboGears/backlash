@@ -17,7 +17,6 @@ from tokenize import TokenError
 from backlash.console import Console
 from backlash.utils import escape
 
-_coding_re = re.compile(r'coding[:=]\s*([-\w.]+)')
 _funcdef_re = re.compile(r'^(\s*def\s)|(.*(?<!\w)lambda(:|\s))|^(\s*@)')
 UTF8_COOKIE = '\xef\xbb\xbf'
 
@@ -379,6 +378,8 @@ class Frame:
     def get_annotated_lines(self):
         """Helper function that returns lines with extra information."""
         lines = [Line(idx + 1, x) for idx, x in enumerate(self.sourcelines)]
+        if not lines:
+            return lines
 
         # find function definition and mark lines
         if hasattr(self.code, 'co_firstlineno'):
@@ -435,13 +436,10 @@ class Frame:
 
         if source is None:
             try:
-                f = open(self.filename)
-            except IOError:
+                with open(self.filename) as f:
+                    source = f.read()
+            except (OSError, UnicodeDecodeError):
                 return []
-            try:
-                source = f.read()
-            finally:
-                f.close()
 
         return source.splitlines()
 
