@@ -6,6 +6,7 @@ snapshots used to report slow requests.
 """
 import io
 import threading
+from functools import partial
 
 from backlash.frtools import get_thread_stack
 from backlash.tbtools import get_current_traceback
@@ -73,6 +74,28 @@ def test_frame_locals_and_source_are_exposed():
     source = frame.render_source()
     assert '<table class=source>' in source
     assert 'class="line in-frame current"' in source  # the crashing line
+
+
+def test_undecodable_source_does_not_hide_traceback(tmp_path, monkeypatch):
+    path = tmp_path / 'latin1.py'
+    path.write_bytes(b'# coding: latin-1\n# caf\xe9\n'
+                     b'def boom():\n    raise ValueError("original error")\n')
+    namespace = {}
+    exec(compile(path.read_bytes(), str(path), 'exec'), namespace)
+    try:
+        namespace['boom']()
+    except ValueError:
+        traceback = get_current_traceback()
+
+    # Exercise the file fallback with the same decoder on every locale.
+    monkeypatch.setattr('backlash.tbtools.open',
+                        partial(open, encoding='utf-8'), raising=False)
+    frame = traceback.frames[-1]
+    assert 'ValueError: original error' in traceback.render_full()
+    assert "namespace['boom']()" in traceback.plaintext
+    assert traceback.plaintext.endswith('ValueError: original error')
+    assert frame.current_line == ''
+    assert frame.render_source() == '<table class=source></table>'
 
 
 def test_syntax_errors_are_rendered_as_such():
